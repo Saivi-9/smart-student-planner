@@ -322,6 +322,46 @@ def get_high_priority_focus_queue(tasks, today=None):
     }
 
 
+def get_in_progress_tasks_summary(tasks, today=None):
+    """Collect active 'In progress' tasks ordered by priority tier and due date with overdue counts."""
+    if today is None:
+        today = datetime.now(timezone.utc).date()
+
+    priority_rank = {"High": 0, "Medium": 1, "Low": 2}
+    active_items = []
+    high_priority_active = 0
+    overdue_active = 0
+
+    for t in tasks:
+        status_str = (getattr(t, "status", "") or "").strip()
+        if status_str.lower() != "in progress":
+            continue
+
+        priority_str = (getattr(t, "priority", "Medium") or "Medium").strip().capitalize()
+        if priority_str == "High":
+            high_priority_active += 1
+
+        due = getattr(t, "due_date", None)
+        if due and due < today:
+            overdue_active += 1
+
+        active_items.append({
+            "id": getattr(t, "id", None),
+            "title": getattr(t, "title", ""),
+            "due_date": due.isoformat() if due else "",
+            "priority": priority_str,
+            "status": status_str,
+        })
+
+    active_items.sort(key=lambda item: (priority_rank.get(item["priority"], 1), item["due_date"] == "", item["due_date"], item["title"]))
+    return {
+        "in_progress_count": len(active_items),
+        "high_priority_in_progress_count": high_priority_active,
+        "overdue_in_progress_count": overdue_active,
+        "tasks": active_items,
+    }
+
+
 
 
 
@@ -652,6 +692,12 @@ def create_app(test_config=None):
     def api_tasks_high_priority_focus():
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_high_priority_focus_queue(tasks))
+
+    @app.route("/api/tasks/in-progress")
+    @login_required
+    def api_tasks_in_progress():
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_in_progress_tasks_summary(tasks))
 
     return app
 
