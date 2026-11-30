@@ -9,6 +9,7 @@ from app import (
     get_completed_tasks_summary,
     get_due_today_tasks_summary,
     get_high_priority_focus_queue,
+    get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
     parse_date,
     summarize_grade_distribution,
@@ -128,6 +129,18 @@ def test_summarize_task_workload():
     assert focus_queue["high_priority_pending_count"] == 2
     assert focus_queue["overdue_high_priority_count"] == 1
     assert focus_queue["next_urgent_task"] == "Overdue Capstone"
+
+    in_progress_summary = get_in_progress_tasks_summary(
+        [
+            SimpleNamespace(id=10, title="Active Paper Draft", priority="High", status="In progress", due_date=today - timedelta(days=1)),
+            SimpleNamespace(id=11, title="Queued Reading", priority="Medium", status="Not started", due_date=today),
+        ],
+        today=today,
+    )
+    assert in_progress_summary["in_progress_count"] == 1
+    assert in_progress_summary["high_priority_in_progress_count"] == 1
+    assert in_progress_summary["overdue_in_progress_count"] == 1
+    assert in_progress_summary["tasks"][0]["title"] == "Active Paper Draft"
 
 
 
@@ -271,6 +284,13 @@ def test_health_and_auth_flow():
     focus_json = focus_res.get_json()
     assert focus_json["high_priority_pending_count"] == 2
     assert focus_json["next_urgent_task"] == "Due Today Lab Quiz"
+
+    in_progress_res = client.get("/api/tasks/in-progress")
+    assert in_progress_res.status_code == 200
+    in_progress_json = in_progress_res.get_json()
+    assert in_progress_json["in_progress_count"] == 2
+    assert in_progress_json["high_priority_in_progress_count"] == 2
+    assert in_progress_json["tasks"][0]["title"] == "Due Today Lab Quiz"
 
 
 
