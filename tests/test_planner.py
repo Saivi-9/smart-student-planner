@@ -11,6 +11,7 @@ from app import (
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
+    get_upcoming_deadline_risk_summary,
     parse_date,
     summarize_grade_distribution,
     summarize_task_priorities,
@@ -291,6 +292,26 @@ def test_health_and_auth_flow():
     assert in_progress_json["in_progress_count"] == 2
     assert in_progress_json["high_priority_in_progress_count"] == 2
     assert in_progress_json["tasks"][0]["title"] == "Due Today Lab Quiz"
+
+    risk_res = client.get("/api/tasks/deadline-risk?days=7")
+    assert risk_res.status_code == 200
+    risk_json = risk_res.get_json()
+    assert risk_json["window_days"] == 7
+    assert risk_json["upcoming_count"] == 2
+    assert risk_json["immediate_due_count"] == 1
+    assert risk_json["high_priority_upcoming_count"] == 2
+    assert risk_json["tasks"][0]["urgency_level"] == "IMMEDIATE"
+
+    helper_risk = get_upcoming_deadline_risk_summary(
+        [
+            SimpleNamespace(id=1, title="Exam Prep", due_date=today, priority="High", status="In progress"),
+            SimpleNamespace(id=2, title="Done HW", due_date=today, priority="Low", status="Completed"),
+        ],
+        window_days=5,
+        today=today,
+    )
+    assert helper_risk["upcoming_count"] == 1
+    assert helper_risk["tasks"][0]["title"] == "Exam Prep"
 
 
 

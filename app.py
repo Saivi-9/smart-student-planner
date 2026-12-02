@@ -362,6 +362,59 @@ def get_in_progress_tasks_summary(tasks, today=None):
     }
 
 
+def get_upcoming_deadline_risk_summary(tasks, window_days=7, today=None):
+    """Collect incomplete tasks due within window_days, stratified by urgency level."""
+    if today is None:
+        today = datetime.now(timezone.utc).date()
+
+    safe_window = max(1, min(90, int(window_days)))
+    horizon = today + timedelta(days=safe_window)
+    priority_rank = {"High": 0, "Medium": 1, "Low": 2}
+    items = []
+    immediate_count = 0
+    high_priority_count = 0
+
+    for t in tasks:
+        status_str = (getattr(t, "status", "") or "").strip()
+        if status_str.lower() == "completed":
+            continue
+        due = getattr(t, "due_date", None)
+        if not due or due < today or due > horizon:
+            continue
+
+        days_left = (due - today).days
+        if days_left <= 1:
+            urgency = "IMMEDIATE"
+            immediate_count += 1
+        elif days_left <= 3:
+            urgency = "SOON"
+        else:
+            urgency = "UPCOMING"
+
+        priority_str = (getattr(t, "priority", "Medium") or "Medium").strip().capitalize()
+        if priority_str == "High":
+            high_priority_count += 1
+
+        items.append({
+            "id": getattr(t, "id", None),
+            "title": getattr(t, "title", ""),
+            "due_date": due.isoformat(),
+            "days_until_due": days_left,
+            "urgency_level": urgency,
+            "priority": priority_str,
+            "status": status_str,
+        })
+
+    items.sort(key=lambda item: (item["days_until_due"], priority_rank.get(item["priority"], 1), item["title"]))
+    return {
+        "window_days": safe_window,
+        "upcoming_count": len(items),
+        "immediate_due_count": immediate_count,
+        "high_priority_upcoming_count": high_priority_count,
+        "tasks": items,
+    }
+
+
 
 
 
@@ -698,6 +751,16 @@ def create_app(test_config=None):
     def api_tasks_in_progress():
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_in_progress_tasks_summary(tasks))
+
+    @app.route("/api/tasks/deadline-risk")
+    @login_required
+    def api_tasks_deadline_risk():
+        try:
+            days = max(1, min(90, int(request.args.get("days", 7))))
+        except ValueError:
+            days = 7
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_upcoming_deadline_risk_summary(tasks, window_days=days))
 
     return app
 
