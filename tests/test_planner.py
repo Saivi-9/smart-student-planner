@@ -12,6 +12,7 @@ from app import (
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
     get_upcoming_deadline_risk_summary,
+    get_weekly_study_load_forecast,
     parse_date,
     summarize_grade_distribution,
     summarize_task_priorities,
@@ -312,6 +313,31 @@ def test_health_and_auth_flow():
     )
     assert helper_risk["upcoming_count"] == 1
     assert helper_risk["tasks"][0]["title"] == "Exam Prep"
+
+    forecast_res = client.get("/api/tasks/study-load-forecast")
+    assert forecast_res.status_code == 200
+    forecast_json = forecast_res.json if hasattr(forecast_res, "json") and isinstance(forecast_res.json, dict) else forecast_res.get_json()
+    assert forecast_json["scheduled_7d_count"] == 2
+    assert forecast_json["overdue_carryover_count"] == 1
+    assert forecast_json["total_7d_effort_points"] == 6
+    assert forecast_json["workload_status"] == "MODERATE"
+    assert len(forecast_json["daily_breakdown"]) == 7
+
+    helper_forecast = get_weekly_study_load_forecast(
+        [
+            SimpleNamespace(id=1, title="Algo Exam", due_date=today, priority="High", status="In progress"),
+            SimpleNamespace(id=2, title="Lab Report", due_date=today, priority="High", status="Not started"),
+            SimpleNamespace(id=3, title="Quiz Review", due_date=today, priority="High", status="Not started"),
+            SimpleNamespace(id=4, title="Optional Reading", due_date=None, priority="Low", status="Not started"),
+            SimpleNamespace(id=5, title="Finished Task", due_date=today, priority="High", status="Completed"),
+        ],
+        today=today,
+    )
+    assert helper_forecast["scheduled_7d_count"] == 3
+    assert helper_forecast["unscheduled_pending_count"] == 1
+    assert helper_forecast["peak_load_date"] == today.isoformat()
+    assert helper_forecast["peak_load_count"] == 3
+    assert helper_forecast["workload_status"] == "HEAVY"
 
 
 

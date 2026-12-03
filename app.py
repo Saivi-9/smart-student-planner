@@ -415,6 +415,84 @@ def get_upcoming_deadline_risk_summary(tasks, window_days=7, today=None):
     }
 
 
+def get_weekly_study_load_forecast(tasks, today=None):
+    """Forecast 7-day incomplete task volume and weighted effort points, identifying peak workload days."""
+    if today is None:
+        today = datetime.now(timezone.utc).date()
+
+    end_date = today + timedelta(days=6)
+    effort_weights = {"High": 3, "Medium": 2, "Low": 1}
+
+    buckets = {}
+    for offset in range(7):
+        day_obj = today + timedelta(days=offset)
+        buckets[day_obj] = {
+            "date": day_obj.isoformat(),
+            "day_name": day_obj.strftime("%A"),
+            "task_count": 0,
+            "high_priority_count": 0,
+            "effort_points": 0,
+            "task_titles": [],
+        }
+
+    overdue_carryover = 0
+    unscheduled_pending = 0
+    scheduled_count = 0
+    total_effort = 0
+
+    for t in tasks:
+        status_str = (getattr(t, "status", "") or "").strip()
+        if status_str.lower() == "completed":
+            continue
+
+        due = getattr(t, "due_date", None)
+        if due is None:
+            unscheduled_pending += 1
+            continue
+        if due < today:
+            overdue_carryover += 1
+            continue
+        if due > end_date:
+            continue
+
+        priority_str = (getattr(t, "priority", "Medium") or "Medium").strip().capitalize()
+        pts = effort_weights.get(priority_str, 2)
+        day_entry = buckets[due]
+        day_entry["task_count"] += 1
+        if priority_str == "High":
+            day_entry["high_priority_count"] += 1
+        day_entry["effort_points"] += pts
+        day_entry["task_titles"].append(getattr(t, "title", ""))
+
+        scheduled_count += 1
+        total_effort += pts
+
+    daily_breakdown = [buckets[today + timedelta(days=offset)] for offset in range(7)]
+    peak_day = max(daily_breakdown, key=lambda d: (d["effort_points"], d["task_count"]), default=None)
+    peak_count = max((d["task_count"] for d in daily_breakdown), default=0)
+    peak_date = peak_day["date"] if (peak_day and peak_day["task_count"] > 0) else None
+
+    if total_effort >= 12 or peak_count >= 3:
+        workload_status = "HEAVY"
+    elif total_effort >= 5 or peak_count >= 2:
+        workload_status = "MODERATE"
+    else:
+        workload_status = "LIGHT"
+
+    return {
+        "start_date": today.isoformat(),
+        "end_date": end_date.isoformat(),
+        "scheduled_7d_count": scheduled_count,
+        "overdue_carryover_count": overdue_carryover,
+        "unscheduled_pending_count": unscheduled_pending,
+        "total_7d_effort_points": total_effort,
+        "peak_load_date": peak_date,
+        "peak_load_count": peak_count,
+        "workload_status": workload_status,
+        "daily_breakdown": daily_breakdown,
+    }
+
+
 
 
 
@@ -761,6 +839,12 @@ def create_app(test_config=None):
             days = 7
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_upcoming_deadline_risk_summary(tasks, window_days=days))
+
+    @app.route("/api/tasks/study-load-forecast")
+    @login_required
+    def api_tasks_study_load_forecast():
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_weekly_study_load_forecast(tasks))
 
     return app
 
