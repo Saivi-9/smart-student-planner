@@ -7,6 +7,7 @@ from app import (
     calculate_target_gpa_credits,
     get_academic_standing,
     get_completed_tasks_summary,
+    get_course_gpa_impact_summary,
     get_due_today_tasks_summary,
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
@@ -338,6 +339,29 @@ def test_health_and_auth_flow():
     assert helper_forecast["peak_load_date"] == today.isoformat()
     assert helper_forecast["peak_load_count"] == 3
     assert helper_forecast["workload_status"] == "HEAVY"
+
+    empty_impact = get_course_gpa_impact_summary([])
+    assert empty_impact["courses_count"] == 0
+    assert empty_impact["cumulative_gpa"] == 0.0
+    assert empty_impact["projected_gpa_with_next_a"] == 4.0
+
+    impact_res = client.get("/api/grades/impact-summary")
+    assert impact_res.status_code == 200
+    impact_json = impact_res.get_json()
+    assert impact_json["courses_count"] == 2
+    assert impact_json["total_credits"] == 7.0
+    assert impact_json["cumulative_gpa"] == 3.57
+    assert impact_json["strongest_course"] == "Algorithms"
+    assert impact_json["weakest_course"] == "Databases"
+
+    helper_impact = get_course_gpa_impact_summary([
+        SimpleNamespace(course="MATH201", credits=4.0, grade="B"),
+        SimpleNamespace(course="CS301", credits=4.0, grade="A"),
+    ])
+    assert helper_impact["cumulative_gpa"] == 3.5
+    assert helper_impact["strongest_course"] == "CS301"
+    assert helper_impact["weakest_course"] == "MATH201"
+    assert helper_impact["projected_gpa_with_next_a"] == 3.64
 
 
 

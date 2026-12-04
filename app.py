@@ -493,6 +493,58 @@ def get_weekly_study_load_forecast(tasks, today=None):
     }
 
 
+def get_course_gpa_impact_summary(grades):
+    """Summarize per-course credit share, weighted quality points, and projected GPA with an extra 3-credit A."""
+    if not grades:
+        return {
+            "courses_count": 0,
+            "total_credits": 0.0,
+            "cumulative_gpa": 0.0,
+            "projected_gpa_with_next_a": 4.0,
+            "strongest_course": None,
+            "weakest_course": None,
+            "courses": [],
+        }
+
+    total_credits = 0.0
+    total_quality_points = 0.0
+    enriched = []
+    for g in grades:
+        credits = float(getattr(g, "credits", 0.0) or 0.0)
+        grade_letter = (getattr(g, "grade", "F") or "F").strip().upper()
+        pts = GRADE_POINTS.get(grade_letter, 0.0)
+        q_pts = credits * pts
+        total_credits += credits
+        total_quality_points += q_pts
+        enriched.append({
+            "course": getattr(g, "course", ""),
+            "credits": round(credits, 2),
+            "grade": grade_letter,
+            "grade_points": pts,
+            "quality_points": round(q_pts, 2),
+        })
+
+    cumulative_gpa = round(total_quality_points / total_credits, 2) if total_credits > 0 else 0.0
+    projected_next_a = round((total_quality_points + 12.0) / (total_credits + 3.0), 2) if total_credits >= 0 else 4.0
+
+    for item in enriched:
+        item["credit_share_pct"] = round((item["credits"] / total_credits) * 100.0, 1) if total_credits > 0 else 0.0
+
+    enriched.sort(key=lambda item: (-item["grade_points"], -item["credits"], item["course"]))
+    strongest = enriched[0]["course"]
+    weakest = min(enriched, key=lambda item: (item["grade_points"], -item["credits"], item["course"]))["course"]
+
+    return {
+        "courses_count": len(enriched),
+        "total_credits": round(total_credits, 2),
+        "cumulative_gpa": cumulative_gpa,
+        "projected_gpa_with_next_a": projected_next_a,
+        "strongest_course": strongest,
+        "weakest_course": weakest,
+        "courses": enriched,
+    }
+
+
 
 
 
@@ -845,6 +897,12 @@ def create_app(test_config=None):
     def api_tasks_study_load_forecast():
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_weekly_study_load_forecast(tasks))
+
+    @app.route("/api/grades/impact-summary")
+    @login_required
+    def api_grades_impact_summary():
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_course_gpa_impact_summary(grades))
 
     return app
 
