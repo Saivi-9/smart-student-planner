@@ -12,6 +12,7 @@ from app import (
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
+    get_task_completion_analytics,
     get_upcoming_deadline_risk_summary,
     get_weekly_study_load_forecast,
     parse_date,
@@ -362,6 +363,20 @@ def test_health_and_auth_flow():
     assert helper_impact["strongest_course"] == "CS301"
     assert helper_impact["weakest_course"] == "MATH201"
     assert helper_impact["projected_gpa_with_next_a"] == 3.64
+
+    empty_analytics = get_task_completion_analytics([], today=today)
+    assert empty_analytics["total_tasks"] == 0
+    assert empty_analytics["completion_rate_pct"] == 100.0
+    assert empty_analytics["momentum_status"] == "ON_TRACK"
+
+    analytics_res = client.get("/api/tasks/completion-analytics")
+    assert analytics_res.status_code == 200
+    analytics_json = analytics_res.get_json()
+    assert analytics_json["total_tasks"] == 4
+    assert analytics_json["completed_count"] == 1
+    assert analytics_json["completion_rate_pct"] == 25.0
+    assert analytics_json["overdue_incomplete_count"] == 1
+    assert analytics_json["momentum_status"] == "NEEDS_ATTENTION"
 
 
 

@@ -545,6 +545,65 @@ def get_course_gpa_impact_summary(grades):
     }
 
 
+def get_task_completion_analytics(tasks, today=None):
+    """Compute overall and high-priority completion rates, status counts, and schedule momentum."""
+    if today is None:
+        today = datetime.now(timezone.utc).date()
+
+    total = len(tasks)
+    status_counts = {"Completed": 0, "In progress": 0, "Not started": 0}
+    completed_count = 0
+    overdue_incomplete = 0
+    on_time_or_upcoming = 0
+    high_total = 0
+    high_completed = 0
+
+    for t in tasks:
+        raw_status = (getattr(t, "status", "Not started") or "Not started").strip()
+        lower_status = raw_status.lower()
+        priority_str = (getattr(t, "priority", "Medium") or "Medium").strip().capitalize()
+        due = getattr(t, "due_date", None)
+
+        if priority_str == "High":
+            high_total += 1
+
+        if lower_status == "completed":
+            completed_count += 1
+            status_counts["Completed"] += 1
+            if priority_str == "High":
+                high_completed += 1
+        else:
+            if lower_status == "in progress":
+                status_counts["In progress"] += 1
+            else:
+                status_counts["Not started"] += 1
+            if due and due < today:
+                overdue_incomplete += 1
+            else:
+                on_time_or_upcoming += 1
+
+    completion_rate = round((completed_count / total) * 100.0, 1) if total > 0 else 100.0
+    high_completion_rate = round((high_completed / high_total) * 100.0, 1) if high_total > 0 else 100.0
+
+    if overdue_incomplete == 0 and completion_rate >= 50.0:
+        momentum = "ON_TRACK"
+    elif overdue_incomplete <= 1:
+        momentum = "NEEDS_ATTENTION"
+    else:
+        momentum = "BEHIND_SCHEDULE"
+
+    return {
+        "total_tasks": total,
+        "completed_count": completed_count,
+        "completion_rate_pct": completion_rate,
+        "high_priority_completion_rate_pct": high_completion_rate,
+        "on_time_or_upcoming_count": on_time_or_upcoming,
+        "overdue_incomplete_count": overdue_incomplete,
+        "status_counts": status_counts,
+        "momentum_status": momentum,
+    }
+
+
 
 
 
@@ -903,6 +962,12 @@ def create_app(test_config=None):
     def api_grades_impact_summary():
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_course_gpa_impact_summary(grades))
+
+    @app.route("/api/tasks/completion-analytics")
+    @login_required
+    def api_tasks_completion_analytics():
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_task_completion_analytics(tasks))
 
     return app
 
