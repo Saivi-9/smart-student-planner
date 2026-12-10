@@ -545,6 +545,43 @@ def get_course_gpa_impact_summary(grades):
     }
 
 
+def get_unscheduled_tasks_summary(tasks):
+    """Summarize pending tasks that have no due_date assigned so backlog items are not overlooked."""
+    priority_rank = {"High": 0, "Medium": 1, "Low": 2}
+    priority_breakdown = {"High": 0, "Medium": 0, "Low": 0}
+    unscheduled = []
+    high_priority_count = 0
+    in_progress_count = 0
+
+    for t in tasks:
+        status = (getattr(t, "status", "Not started") or "Not started").strip()
+        if status.lower() == "completed" or getattr(t, "due_date", None) is not None:
+            continue
+
+        priority = (getattr(t, "priority", "Medium") or "Medium").strip().capitalize()
+        priority_breakdown[priority] = priority_breakdown.get(priority, 0) + 1
+        if priority == "High":
+            high_priority_count += 1
+        if status.lower() == "in progress":
+            in_progress_count += 1
+
+        unscheduled.append({
+            "id": getattr(t, "id", None),
+            "title": getattr(t, "title", ""),
+            "priority": priority,
+            "status": status,
+        })
+
+    unscheduled.sort(key=lambda item: (priority_rank.get(item["priority"], 3), item["title"].lower()))
+    return {
+        "unscheduled_count": len(unscheduled),
+        "high_priority_unscheduled_count": high_priority_count,
+        "in_progress_unscheduled_count": in_progress_count,
+        "priority_breakdown": priority_breakdown,
+        "tasks": unscheduled,
+    }
+
+
 
 
 
@@ -903,6 +940,12 @@ def create_app(test_config=None):
     def api_grades_impact_summary():
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_course_gpa_impact_summary(grades))
+
+    @app.route("/api/tasks/unscheduled")
+    @login_required
+    def api_tasks_unscheduled():
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_unscheduled_tasks_summary(tasks))
 
     return app
 
