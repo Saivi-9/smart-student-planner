@@ -12,6 +12,7 @@ from app import (
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
+    get_unscheduled_tasks_summary,
     get_upcoming_deadline_risk_summary,
     get_weekly_study_load_forecast,
     parse_date,
@@ -362,6 +363,34 @@ def test_health_and_auth_flow():
     assert helper_impact["strongest_course"] == "CS301"
     assert helper_impact["weakest_course"] == "MATH201"
     assert helper_impact["projected_gpa_with_next_a"] == 3.64
+
+    helper_unscheduled = get_unscheduled_tasks_summary([
+        SimpleNamespace(id=1, title="Organize Lab Notes", priority="Low", status="Not started", due_date=None),
+        SimpleNamespace(id=2, title="Draft Thesis Outline", priority="High", status="In progress", due_date=None),
+        SimpleNamespace(id=3, title="Completed Backlog Item", priority="High", status="Completed", due_date=None),
+        SimpleNamespace(id=4, title="Dated Assignment", priority="Medium", status="Not started", due_date=today),
+    ])
+    assert helper_unscheduled["unscheduled_count"] == 2
+    assert helper_unscheduled["high_priority_unscheduled_count"] == 1
+    assert helper_unscheduled["in_progress_unscheduled_count"] == 1
+    assert helper_unscheduled["priority_breakdown"] == {"High": 1, "Medium": 0, "Low": 1}
+    assert [t["title"] for t in helper_unscheduled["tasks"]] == ["Draft Thesis Outline", "Organize Lab Notes"]
+
+    client.post("/tasks/new", data={
+        "title": "Unscheduled Portfolio Update",
+        "description": "Add capstone summary",
+        "due_date": "",
+        "priority": "High",
+        "status": "In progress",
+    }, follow_redirects=True)
+
+    unscheduled_res = client.get("/api/tasks/unscheduled")
+    assert unscheduled_res.status_code == 200
+    unscheduled_json = unscheduled_res.get_json()
+    assert unscheduled_json["unscheduled_count"] == 1
+    assert unscheduled_json["high_priority_unscheduled_count"] == 1
+    assert unscheduled_json["in_progress_unscheduled_count"] == 1
+    assert unscheduled_json["tasks"][0]["title"] == "Unscheduled Portfolio Update"
 
 
 
