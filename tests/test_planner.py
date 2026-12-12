@@ -12,6 +12,7 @@ from app import (
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
+    get_task_completion_analytics,
     get_unscheduled_tasks_summary,
     get_upcoming_deadline_risk_summary,
     get_weekly_study_load_forecast,
@@ -391,6 +392,20 @@ def test_health_and_auth_flow():
     assert unscheduled_json["high_priority_unscheduled_count"] == 1
     assert unscheduled_json["in_progress_unscheduled_count"] == 1
     assert unscheduled_json["tasks"][0]["title"] == "Unscheduled Portfolio Update"
+
+    empty_analytics = get_task_completion_analytics([], today=today)
+    assert empty_analytics["total_tasks"] == 0
+    assert empty_analytics["completion_rate_pct"] == 100.0
+    assert empty_analytics["momentum_status"] == "ON_TRACK"
+
+    analytics_res = client.get("/api/tasks/completion-analytics")
+    assert analytics_res.status_code == 200
+    analytics_json = analytics_res.get_json()
+    assert analytics_json["total_tasks"] == 5
+    assert analytics_json["completed_count"] == 1
+    assert analytics_json["completion_rate_pct"] == 20.0
+    assert analytics_json["overdue_incomplete_count"] == 1
+    assert analytics_json["momentum_status"] == "NEEDS_ATTENTION"
 
 
 
