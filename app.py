@@ -641,6 +641,37 @@ def get_task_completion_analytics(tasks, today=None):
     }
 
 
+def simulate_term_gpa_impact(grades, additional_credits=3.0, expected_grade="A"):
+    """Project cumulative GPA and standing after adding a hypothetical course grade."""
+    safe_credits = max(0.5, min(30.0, float(additional_credits)))
+    grade_key = (expected_grade or "A").strip().upper()
+    if grade_key not in GRADE_POINTS:
+        grade_key = "A"
+
+    current_credits = round(sum(float(getattr(g, "credits", 0.0) or 0.0) for g in grades), 2)
+    current_quality_points = sum(
+        float(getattr(g, "credits", 0.0) or 0.0)
+        * GRADE_POINTS.get((getattr(g, "grade", "F") or "F").strip().upper(), 0.0)
+        for g in grades
+    )
+    current_gpa = round(current_quality_points / current_credits, 2) if current_credits > 0 else 0.0
+
+    added_points = safe_credits * GRADE_POINTS[grade_key]
+    projected_credits = round(current_credits + safe_credits, 2)
+    projected_gpa = round((current_quality_points + added_points) / projected_credits, 2)
+    gpa_delta = round(projected_gpa - current_gpa, 2)
+
+    return {
+        "current_gpa": current_gpa,
+        "current_credits": current_credits,
+        "additional_credits": round(safe_credits, 2),
+        "expected_grade": grade_key,
+        "projected_gpa": projected_gpa,
+        "gpa_delta": gpa_delta,
+        "projected_standing": get_academic_standing(projected_gpa, len(grades) + 1),
+    }
+
+
 
 
 
@@ -1011,6 +1042,17 @@ def create_app(test_config=None):
     def api_tasks_completion_analytics():
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_task_completion_analytics(tasks))
+
+    @app.route("/api/grades/what-if")
+    @login_required
+    def api_grades_what_if():
+        try:
+            credits = float(request.args.get("credits", 3.0))
+        except ValueError:
+            credits = 3.0
+        grade = request.args.get("grade", "A")
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(simulate_term_gpa_impact(grades, additional_credits=credits, expected_grade=grade))
 
     return app
 

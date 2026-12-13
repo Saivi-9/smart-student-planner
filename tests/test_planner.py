@@ -17,6 +17,7 @@ from app import (
     get_upcoming_deadline_risk_summary,
     get_weekly_study_load_forecast,
     parse_date,
+    simulate_term_gpa_impact,
     summarize_grade_distribution,
     summarize_task_priorities,
     summarize_task_workload,
@@ -406,6 +407,18 @@ def test_health_and_auth_flow():
     assert analytics_json["completion_rate_pct"] == 20.0
     assert analytics_json["overdue_incomplete_count"] == 1
     assert analytics_json["momentum_status"] == "NEEDS_ATTENTION"
+
+    empty_sim = simulate_term_gpa_impact([], additional_credits=3.0, expected_grade="B+")
+    assert empty_sim["current_gpa"] == 0.0
+    assert empty_sim["projected_gpa"] == 3.3
+    assert empty_sim["expected_grade"] == "B+"
+
+    what_if_res = client.get("/api/grades/what-if?credits=3&grade=A")
+    assert what_if_res.status_code == 200
+    what_if_json = what_if_res.get_json()
+    assert what_if_json["current_gpa"] == 3.57
+    assert what_if_json["projected_gpa"] == 3.7
+    assert what_if_json["gpa_delta"] == 0.13
 
 
 
