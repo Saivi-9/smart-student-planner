@@ -672,6 +672,38 @@ def simulate_term_gpa_impact(grades, additional_credits=3.0, expected_grade="A")
     }
 
 
+def get_grade_point_recovery_plan(grades, target_gpa=3.5):
+    """Identify courses currently pulling GPA below target_gpa and compute the exact GPA gap."""
+    safe_target = max(0.0, min(4.0, float(target_gpa)))
+    current_gpa = calculate_gpa(grades)
+    total_credits = round(sum(float(getattr(g, "credits", 0.0) or 0.0) for g in grades), 2)
+    gpa_gap = round(max(0.0, safe_target - current_gpa), 2)
+
+    below_target = []
+    for g in grades:
+        letter = (getattr(g, "grade", "F") or "F").strip().upper()
+        pts = GRADE_POINTS.get(letter, 0.0)
+        if pts < safe_target:
+            below_target.append({
+                "course": getattr(g, "course", ""),
+                "credits": round(float(getattr(g, "credits", 0.0) or 0.0), 2),
+                "grade": letter,
+                "grade_points": pts,
+                "points_below_target": round(safe_target - pts, 2),
+            })
+
+    below_target.sort(key=lambda item: (item["grade_points"], -item["credits"], item["course"]))
+    return {
+        "target_gpa": round(safe_target, 2),
+        "current_gpa": current_gpa,
+        "total_credits": total_credits,
+        "gpa_gap_to_target": gpa_gap,
+        "at_or_above_target": current_gpa >= safe_target if total_credits > 0 else False,
+        "below_target_courses_count": len(below_target),
+        "below_target_courses": below_target,
+    }
+
+
 
 
 
@@ -1053,6 +1085,16 @@ def create_app(test_config=None):
         grade = request.args.get("grade", "A")
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(simulate_term_gpa_impact(grades, additional_credits=credits, expected_grade=grade))
+
+    @app.route("/api/grades/recovery-plan")
+    @login_required
+    def api_grades_recovery_plan():
+        try:
+            target = float(request.args.get("target", 3.5))
+        except ValueError:
+            target = 3.5
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_grade_point_recovery_plan(grades, target_gpa=target))
 
     return app
 

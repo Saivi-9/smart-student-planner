@@ -9,6 +9,7 @@ from app import (
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
     get_due_today_tasks_summary,
+    get_grade_point_recovery_plan,
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
@@ -419,6 +420,19 @@ def test_health_and_auth_flow():
     assert what_if_json["current_gpa"] == 3.57
     assert what_if_json["projected_gpa"] == 3.7
     assert what_if_json["gpa_delta"] == 0.13
+
+    empty_plan = get_grade_point_recovery_plan([], target_gpa=3.5)
+    assert empty_plan["at_or_above_target"] is False
+    assert empty_plan["below_target_courses_count"] == 0
+
+    recovery_res = client.get("/api/grades/recovery-plan?target=3.7")
+    assert recovery_res.status_code == 200
+    recovery_json = recovery_res.get_json()
+    assert recovery_json["current_gpa"] == 3.57
+    assert recovery_json["gpa_gap_to_target"] == 0.13
+    assert recovery_json["at_or_above_target"] is False
+    assert recovery_json["below_target_courses_count"] == 1
+    assert recovery_json["below_target_courses"][0]["course"] == "Databases"
 
 
 
