@@ -704,6 +704,54 @@ def get_grade_point_recovery_plan(grades, target_gpa=3.5):
     }
 
 
+def get_academic_readiness_scorecard(tasks, grades, today=None):
+    """Combine task execution momentum and GPA health into a unified 0-100 readiness scorecard."""
+    task_analytics = get_task_completion_analytics(tasks, today=today)
+    current_gpa = calculate_gpa(grades)
+    standing = get_academic_standing(current_gpa, len(grades))
+
+    at_risk_courses_count = 0
+    for g in grades:
+        letter = (getattr(g, "grade", "F") or "F").strip().upper()
+        if GRADE_POINTS.get(letter, 0.0) < 2.0:
+            at_risk_courses_count += 1
+
+    gpa_component = (current_gpa / 4.0) * 50.0 if grades else 25.0
+    task_component = (task_analytics["completion_rate_pct"] / 100.0) * 50.0
+    overdue_penalty = min(25.0, task_analytics["overdue_incomplete_count"] * 10.0)
+    readiness_score = round(max(0.0, min(100.0, gpa_component + task_component - overdue_penalty)), 1)
+
+    if readiness_score >= 80.0 and task_analytics["overdue_incomplete_count"] == 0:
+        tier = "THRIVING"
+    elif readiness_score >= 55.0:
+        tier = "STEADY"
+    else:
+        tier = "AT_RISK"
+
+    risk_flags = []
+    if task_analytics["overdue_incomplete_count"] > 0:
+        risk_flags.append("OVERDUE_TASKS")
+    if task_analytics["high_priority_completion_rate_pct"] < 50.0:
+        risk_flags.append("LOW_HIGH_PRIORITY_COMPLETION")
+    if at_risk_courses_count > 0:
+        risk_flags.append("AT_RISK_GRADES")
+    if not grades:
+        risk_flags.append("NO_GRADES_RECORDED")
+
+    return {
+        "readiness_score": readiness_score,
+        "readiness_tier": tier,
+        "current_gpa": current_gpa,
+        "academic_standing": standing,
+        "at_risk_courses_count": at_risk_courses_count,
+        "total_tasks": task_analytics["total_tasks"],
+        "completion_rate_pct": task_analytics["completion_rate_pct"],
+        "overdue_incomplete_count": task_analytics["overdue_incomplete_count"],
+        "momentum_status": task_analytics["momentum_status"],
+        "risk_flags": risk_flags,
+    }
+
+
 
 
 
@@ -1095,6 +1143,13 @@ def create_app(test_config=None):
             target = 3.5
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_grade_point_recovery_plan(grades, target_gpa=target))
+
+    @app.route("/api/academic/readiness-scorecard")
+    @login_required
+    def api_academic_readiness_scorecard():
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_academic_readiness_scorecard(tasks, grades))
 
     return app
 

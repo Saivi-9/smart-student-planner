@@ -5,6 +5,7 @@ from app import (
     create_app,
     calculate_gpa,
     calculate_target_gpa_credits,
+    get_academic_readiness_scorecard,
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
@@ -433,6 +434,43 @@ def test_health_and_auth_flow():
     assert recovery_json["at_or_above_target"] is False
     assert recovery_json["below_target_courses_count"] == 1
     assert recovery_json["below_target_courses"][0]["course"] == "Databases"
+
+    empty_scorecard = get_academic_readiness_scorecard([], [], today=today)
+    assert empty_scorecard["readiness_score"] == 75.0
+    assert empty_scorecard["readiness_tier"] == "STEADY"
+    assert "NO_GRADES_RECORDED" in empty_scorecard["risk_flags"]
+
+    thriving_scorecard = get_academic_readiness_scorecard(
+        [SimpleNamespace(status="Completed", priority="High", due_date=today)],
+        [SimpleNamespace(course="Algorithms", credits=4.0, grade="A")],
+        today=today,
+    )
+    assert thriving_scorecard["readiness_score"] == 100.0
+    assert thriving_scorecard["readiness_tier"] == "THRIVING"
+    assert thriving_scorecard["risk_flags"] == []
+
+    at_risk_scorecard = get_academic_readiness_scorecard(
+        [
+            SimpleNamespace(status="Not started", priority="High", due_date=today - timedelta(days=2)),
+            SimpleNamespace(status="Not started", priority="High", due_date=today - timedelta(days=1)),
+        ],
+        [SimpleNamespace(course="Physics", credits=3.0, grade="D")],
+        today=today,
+    )
+    assert at_risk_scorecard["readiness_tier"] == "AT_RISK"
+    assert set(at_risk_scorecard["risk_flags"]) == {
+        "OVERDUE_TASKS",
+        "LOW_HIGH_PRIORITY_COMPLETION",
+        "AT_RISK_GRADES",
+    }
+
+    scorecard_res = client.get("/api/academic/readiness-scorecard")
+    assert scorecard_res.status_code == 200
+    scorecard_json = scorecard_res.get_json()
+    assert scorecard_json["current_gpa"] == 3.57
+    assert scorecard_json["total_tasks"] == 5
+    assert scorecard_json["overdue_incomplete_count"] == 1
+    assert "OVERDUE_TASKS" in scorecard_json["risk_flags"]
 
 
 
