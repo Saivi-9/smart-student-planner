@@ -9,6 +9,7 @@ from app import (
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
+    get_daily_study_allocation_plan,
     get_due_today_tasks_summary,
     get_grade_point_recovery_plan,
     get_high_priority_focus_queue,
@@ -471,6 +472,36 @@ def test_health_and_auth_flow():
     assert scorecard_json["total_tasks"] == 5
     assert scorecard_json["overdue_incomplete_count"] == 1
     assert "OVERDUE_TASKS" in scorecard_json["risk_flags"]
+
+    empty_alloc = get_daily_study_allocation_plan([], available_hours=4.0, today=today)
+    assert empty_alloc["active_tasks_count"] == 0
+    assert empty_alloc["allocated_hours_total"] == 0.0
+    assert empty_alloc["unallocated_hours"] == 4.0
+    assert empty_alloc["overload_warning"] is False
+
+    sample_alloc = get_daily_study_allocation_plan(
+        [
+            SimpleNamespace(title="Overdue Exam Prep", priority="High", status="In progress", due_date=today - timedelta(days=1)),
+            SimpleNamespace(title="Low Future Reading", priority="Low", status="Not started", due_date=today + timedelta(days=10)),
+            SimpleNamespace(title="Already Done", priority="High", status="Completed", due_date=today),
+        ],
+        available_hours=5.0,
+        today=today,
+    )
+    assert sample_alloc["active_tasks_count"] == 2
+    assert sample_alloc["overload_warning"] is True
+    assert sample_alloc["allocations"][0]["title"] == "Overdue Exam Prep"
+    assert sample_alloc["allocations"][0]["urgency_bucket"] == "OVERDUE"
+    assert sample_alloc["allocations"][0]["allocated_hours"] == 4.5
+    assert sample_alloc["allocations"][1]["allocated_hours"] == 0.5
+
+    alloc_res = client.get("/api/tasks/study-allocation-plan?hours=6")
+    assert alloc_res.status_code == 200
+    alloc_json = alloc_res.get_json()
+    assert alloc_json["available_hours"] == 6.0
+    assert alloc_json["active_tasks_count"] == 4
+    assert len(alloc_json["allocations"]) == 4
+    assert alloc_json["allocations"][0]["allocated_hours"] >= alloc_json["allocations"][-1]["allocated_hours"]
 
 
 
