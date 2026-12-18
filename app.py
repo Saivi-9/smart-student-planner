@@ -752,6 +752,102 @@ def get_academic_readiness_scorecard(tasks, grades, today=None):
     }
 
 
+def get_daily_study_allocation_plan(tasks, available_hours=4.0, today=None):
+    """Allocate a daily study hour budget across incomplete tasks by urgency and priority."""
+    budget = round(max(0.5, min(16.0, float(available_hours))), 2)
+    ref_day = today or datetime.now(timezone.utc).date()
+
+    priority_weights = {"high": 3.0, "medium": 2.0, "low": 1.0}
+    candidates = []
+    has_overdue_high = False
+
+    for task in tasks:
+        status = (getattr(task, "status", "Not started") or "Not started").strip()
+        if status.lower() == "completed":
+            continue
+
+        priority_raw = (getattr(task, "priority", "Medium") or "Medium").strip()
+        priority_weight = priority_weights.get(priority_raw.lower(), 1.0)
+        due = getattr(task, "due_date", None)
+
+        if due is None:
+            urgency_bucket = "UNSCHEDULED"
+            urgency_mult = 1.0
+        elif due < ref_day:
+            urgency_bucket = "OVERDUE"
+            urgency_mult = 3.0
+            if priority_raw.lower() == "high":
+                has_overdue_high = True
+        elif due == ref_day:
+            urgency_bucket = "DUE_TODAY"
+            urgency_mult = 2.5
+        elif due <= ref_day + timedelta(days=3):
+            urgency_bucket = "DUE_SOON"
+            urgency_mult = 2.0
+        elif due <= ref_day + timedelta(days=7):
+            urgency_bucket = "THIS_WEEK"
+            urgency_mult = 1.5
+        else:
+            urgency_bucket = "UPCOMING"
+            urgency_mult = 1.0
+
+        weight = round(priority_weight * urgency_mult, 2)
+        candidates.append({
+            "title": getattr(task, "title", "Untitled"),
+            "priority": priority_raw,
+            "status": status,
+            "due_date": due.isoformat() if due else None,
+            "_due_sort": due.isoformat() if due else "9999-12-31",
+            "urgency_bucket": urgency_bucket,
+            "weight": weight,
+        })
+
+    if not candidates:
+        return {
+            "available_hours": budget,
+            "active_tasks_count": 0,
+            "allocated_hours_total": 0.0,
+            "unallocated_hours": budget,
+            "overload_warning": False,
+            "allocations": [],
+        }
+
+    total_weight = sum(item["weight"] for item in candidates)
+    allocations = []
+    for item in candidates:
+        share = item["weight"] / total_weight
+        allocated = round(budget * share, 2)
+        allocations.append({
+            "title": item["title"],
+            "priority": item["priority"],
+            "status": item["status"],
+            "due_date": item["due_date"],
+            "urgency_bucket": item["urgency_bucket"],
+            "weight": item["weight"],
+            "allocated_hours": allocated,
+            "share_pct": round(share * 100.0, 1),
+            "_due_sort": item["_due_sort"],
+        })
+
+    allocations.sort(key=lambda x: (-x["allocated_hours"], x["_due_sort"], x["title"]))
+    for entry in allocations:
+        del entry["_due_sort"]
+
+    allocated_total = round(sum(entry["allocated_hours"] for entry in allocations), 2)
+    unallocated = round(max(0.0, budget - allocated_total), 2)
+    avg_hours_per_task = budget / len(allocations)
+    overload_warning = has_overdue_high or avg_hours_per_task < 0.5
+
+    return {
+        "available_hours": budget,
+        "active_tasks_count": len(allocations),
+        "allocated_hours_total": allocated_total,
+        "unallocated_hours": unallocated,
+        "overload_warning": overload_warning,
+        "allocations": allocations,
+    }
+
+
 
 
 
@@ -1150,6 +1246,16 @@ def create_app(test_config=None):
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_academic_readiness_scorecard(tasks, grades))
+
+    @app.route("/api/tasks/study-allocation-plan")
+    @login_required
+    def api_tasks_study_allocation_plan():
+        try:
+            hours = float(request.args.get("hours", 4.0))
+        except ValueError:
+            hours = 4.0
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_daily_study_allocation_plan(tasks, available_hours=hours))
 
     return app
 
