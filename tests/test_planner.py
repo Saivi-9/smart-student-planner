@@ -10,6 +10,7 @@ from app import (
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
     get_daily_study_allocation_plan,
+    get_deadline_congestion_report,
     get_due_today_tasks_summary,
     get_grade_point_recovery_plan,
     get_high_priority_focus_queue,
@@ -502,6 +503,44 @@ def test_health_and_auth_flow():
     assert alloc_json["active_tasks_count"] == 4
     assert len(alloc_json["allocations"]) == 4
     assert alloc_json["allocations"][0]["allocated_hours"] >= alloc_json["allocations"][-1]["allocated_hours"]
+
+    empty_cong = get_deadline_congestion_report([], max_per_day=2, window_days=14, today=today)
+    assert empty_cong["total_scheduled_in_window"] == 0
+    assert empty_cong["congested_days_count"] == 0
+    assert empty_cong["peak_day"] is None
+    assert empty_cong["congestion_level"] == "NONE"
+
+    day2 = today + timedelta(days=2)
+    day5 = today + timedelta(days=5)
+    sample_cong = get_deadline_congestion_report(
+        [
+            SimpleNamespace(title="Lab 1", priority="High", status="Not started", due_date=day2),
+            SimpleNamespace(title="Lab 2", priority="High", status="In progress", due_date=day2),
+            SimpleNamespace(title="Quiz 1", priority="Medium", status="Not started", due_date=day2),
+            SimpleNamespace(title="Essay", priority="Low", status="Not started", due_date=day5),
+            SimpleNamespace(title="Finished", priority="High", status="Completed", due_date=day2),
+            SimpleNamespace(title="Far Future", priority="Low", status="Not started", due_date=today + timedelta(days=30)),
+        ],
+        max_per_day=2,
+        window_days=14,
+        today=today,
+    )
+    assert sample_cong["total_scheduled_in_window"] == 4
+    assert sample_cong["unique_due_dates"] == 2
+    assert sample_cong["congested_days_count"] == 1
+    assert sample_cong["peak_day"] == day2.isoformat()
+    assert sample_cong["peak_task_count"] == 3
+    assert sample_cong["congestion_level"] == "HIGH"
+    assert sample_cong["congested_dates"][0]["excess_tasks"] == 1
+    assert sample_cong["congested_dates"][0]["high_priority_count"] == 2
+
+    cong_res = client.get("/api/tasks/deadline-congestion?max_per_day=1&window_days=14")
+    assert cong_res.status_code == 200
+    cong_json = cong_res.get_json()
+    assert cong_json["max_per_day"] == 1
+    assert cong_json["window_days"] == 14
+    assert "congestion_level" in cong_json
+    assert "congested_dates" in cong_json
 
 
 

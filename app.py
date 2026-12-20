@@ -848,6 +848,73 @@ def get_daily_study_allocation_plan(tasks, available_hours=4.0, today=None):
     }
 
 
+def get_deadline_congestion_report(tasks, max_per_day=2, window_days=14, today=None):
+    """Detect upcoming calendar days overloaded with too many incomplete task deadlines."""
+    limit = max(1, min(10, int(max_per_day)))
+    window = max(1, min(60, int(window_days)))
+    ref_day = today or datetime.now(timezone.utc).date()
+    end_day = ref_day + timedelta(days=window)
+
+    grouped = {}
+    for task in tasks:
+        status = (getattr(task, "status", "Not started") or "Not started").strip()
+        if status.lower() == "completed":
+            continue
+        due = getattr(task, "due_date", None)
+        if due is None or due < ref_day or due > end_day:
+            continue
+        key = due.isoformat()
+        grouped.setdefault(key, []).append(task)
+
+    congested_dates = []
+    peak_day = None
+    peak_task_count = 0
+    total_scheduled = 0
+
+    for due_str in sorted(grouped.keys()):
+        day_tasks = grouped[due_str]
+        count = len(day_tasks)
+        total_scheduled += count
+        if count > peak_task_count:
+            peak_task_count = count
+            peak_day = due_str
+
+        if count > limit:
+            high_count = sum(
+                1
+                for t in day_tasks
+                if (getattr(t, "priority", "Medium") or "Medium").strip().lower() == "high"
+            )
+            congested_dates.append({
+                "due_date": due_str,
+                "task_count": count,
+                "excess_tasks": count - limit,
+                "high_priority_count": high_count,
+                "tasks": sorted(getattr(t, "title", "Untitled") for t in day_tasks),
+            })
+
+    if not congested_dates:
+        congestion_level = "NONE"
+    elif len(congested_dates) >= 2 or any(
+        d["excess_tasks"] >= 2 or d["high_priority_count"] >= 2 for d in congested_dates
+    ):
+        congestion_level = "HIGH"
+    else:
+        congestion_level = "MODERATE"
+
+    return {
+        "window_days": window,
+        "max_per_day": limit,
+        "total_scheduled_in_window": total_scheduled,
+        "unique_due_dates": len(grouped),
+        "congested_days_count": len(congested_dates),
+        "peak_day": peak_day,
+        "peak_task_count": peak_task_count,
+        "congestion_level": congestion_level,
+        "congested_dates": congested_dates,
+    }
+
+
 
 
 
@@ -1256,6 +1323,26 @@ def create_app(test_config=None):
             hours = 4.0
         tasks = Task.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_daily_study_allocation_plan(tasks, available_hours=hours))
+
+    @app.route("/api/tasks/deadline-congestion")
+    @login_required
+    def api_tasks_deadline_congestion():
+        try:
+            max_per_day = int(request.args.get("max_per_day", 2))
+        except ValueError:
+            max_per_day = 2
+        try:
+            window_days = int(request.args.get("window_days", 14))
+        except ValueError:
+            window_days = 14
+        tasks = Task.query.filter_by(user_id=current_user.id).all()
+        return jsonify(
+            get_deadline_congestion_report(
+                tasks,
+                max_per_day=max_per_day,
+                window_days=window_days,
+            )
+        )
 
     return app
 
