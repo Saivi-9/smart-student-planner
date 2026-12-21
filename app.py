@@ -915,6 +915,69 @@ def get_deadline_congestion_report(tasks, max_per_day=2, window_days=14, today=N
     }
 
 
+def get_gpa_safety_buffer_report(grades, min_target_gpa=3.0, next_course_credits=3.0):
+    """Analyze GPA cushion above a target threshold and minimum grade needed in the next course."""
+    target = round(max(0.0, min(4.0, float(min_target_gpa))), 2)
+    next_credits = round(max(0.5, min(12.0, float(next_course_credits))), 2)
+    ordered_letters = ["F", "D", "D+", "C-", "C", "C+", "B-", "B", "B+", "A-", "A"]
+
+    total_credits = 0.0
+    total_qp = 0.0
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        total_credits += credits
+        total_qp += credits * GRADE_POINTS[grade_key]
+
+    if total_credits == 0.0:
+        min_letter = next(
+            (g for g in ordered_letters if GRADE_POINTS[g] >= target - 1e-9),
+            None,
+        )
+        return {
+            "current_gpa": 0.0,
+            "total_credits": 0.0,
+            "min_target_gpa": target,
+            "gpa_margin": round(-target, 2),
+            "next_course_credits": next_credits,
+            "min_next_grade_points": target,
+            "min_next_letter_grade": min_letter,
+            "buffer_status": "NO_GRADES",
+        }
+
+    current_gpa = round(total_qp / total_credits, 2)
+    gpa_margin = round(current_gpa - target, 2)
+    needed_qp = target * (total_credits + next_credits) - total_qp
+    raw_min_gp = needed_qp / next_credits
+    min_next_gp = round(max(0.0, raw_min_gp), 2)
+    min_letter = next(
+        (g for g in ordered_letters if GRADE_POINTS[g] >= min_next_gp - 1e-9),
+        None,
+    )
+
+    if min_next_gp > 4.0:
+        buffer_status = "CRITICAL"
+    elif current_gpa < target:
+        buffer_status = "AT_RISK"
+    elif min_next_gp > 3.0:
+        buffer_status = "TIGHT"
+    else:
+        buffer_status = "COMFORTABLE"
+
+    return {
+        "current_gpa": current_gpa,
+        "total_credits": round(total_credits, 2),
+        "min_target_gpa": target,
+        "gpa_margin": gpa_margin,
+        "next_course_credits": next_credits,
+        "min_next_grade_points": min_next_gp,
+        "min_next_letter_grade": min_letter,
+        "buffer_status": buffer_status,
+    }
+
+
 
 
 
@@ -1341,6 +1404,26 @@ def create_app(test_config=None):
                 tasks,
                 max_per_day=max_per_day,
                 window_days=window_days,
+            )
+        )
+
+    @app.route("/api/grades/safety-buffer")
+    @login_required
+    def api_grades_safety_buffer():
+        try:
+            min_target_gpa = float(request.args.get("min_target_gpa", 3.0))
+        except ValueError:
+            min_target_gpa = 3.0
+        try:
+            next_course_credits = float(request.args.get("next_course_credits", 3.0))
+        except ValueError:
+            next_course_credits = 3.0
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(
+            get_gpa_safety_buffer_report(
+                grades,
+                min_target_gpa=min_target_gpa,
+                next_course_credits=next_course_credits,
             )
         )
 
