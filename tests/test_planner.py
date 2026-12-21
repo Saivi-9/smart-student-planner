@@ -12,6 +12,7 @@ from app import (
     get_daily_study_allocation_plan,
     get_deadline_congestion_report,
     get_due_today_tasks_summary,
+    get_gpa_safety_buffer_report,
     get_grade_point_recovery_plan,
     get_high_priority_focus_queue,
     get_in_progress_tasks_summary,
@@ -541,6 +542,43 @@ def test_health_and_auth_flow():
     assert cong_json["window_days"] == 14
     assert "congestion_level" in cong_json
     assert "congested_dates" in cong_json
+
+    empty_buf = get_gpa_safety_buffer_report([], min_target_gpa=3.0, next_course_credits=3.0)
+    assert empty_buf["buffer_status"] == "NO_GRADES"
+    assert empty_buf["min_next_letter_grade"] == "B"
+
+    comfortable_buf = get_gpa_safety_buffer_report(
+        [
+            SimpleNamespace(grade="A", credits=4.0),
+            SimpleNamespace(grade="A-", credits=3.0),
+        ],
+        min_target_gpa=3.0,
+        next_course_credits=3.0,
+    )
+    assert comfortable_buf["current_gpa"] == 3.87
+    assert comfortable_buf["gpa_margin"] == 0.87
+    assert comfortable_buf["buffer_status"] == "COMFORTABLE"
+    assert comfortable_buf["min_next_grade_points"] == 0.97
+    assert comfortable_buf["min_next_letter_grade"] == "D"
+
+    critical_buf = get_gpa_safety_buffer_report(
+        [
+            SimpleNamespace(grade="C", credits=6.0),
+            SimpleNamespace(grade="C", credits=6.0),
+        ],
+        min_target_gpa=3.5,
+        next_course_credits=3.0,
+    )
+    assert critical_buf["buffer_status"] == "CRITICAL"
+    assert critical_buf["min_next_letter_grade"] is None
+
+    buf_res = client.get("/api/grades/safety-buffer?min_target_gpa=3.0&next_course_credits=3")
+    assert buf_res.status_code == 200
+    buf_json = buf_res.get_json()
+    assert buf_json["min_target_gpa"] == 3.0
+    assert buf_json["next_course_credits"] == 3.0
+    assert "buffer_status" in buf_json
+    assert "min_next_letter_grade" in buf_json
 
 
 
