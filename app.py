@@ -978,6 +978,75 @@ def get_gpa_safety_buffer_report(grades, min_target_gpa=3.0, next_course_credits
     }
 
 
+def get_honors_eligibility_tracker(grades, honors_gpa=3.7, min_credits=12.0):
+    """Evaluate Dean's List / academic honors eligibility against GPA and minimum credit thresholds."""
+    target_gpa = round(max(2.0, min(4.0, float(honors_gpa))), 2)
+    req_credits = round(max(1.0, min(120.0, float(min_credits))), 2)
+
+    total_credits = 0.0
+    total_qp = 0.0
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        total_credits += credits
+        total_qp += credits * GRADE_POINTS[grade_key]
+
+    if total_credits == 0.0:
+        return {
+            "current_gpa": 0.0,
+            "completed_credits": 0.0,
+            "honors_gpa_threshold": target_gpa,
+            "min_credits_required": req_credits,
+            "gpa_gap": round(-target_gpa, 2),
+            "credits_remaining": req_credits,
+            "credits_of_a_needed": None,
+            "eligible_now": False,
+            "eligibility_status": "NO_GRADES",
+        }
+
+    current_gpa = round(total_qp / total_credits, 2)
+    completed_credits = round(total_credits, 2)
+    gpa_gap = round(current_gpa - target_gpa, 2)
+    credits_remaining = round(max(0.0, req_credits - total_credits), 2)
+
+    if current_gpa >= target_gpa:
+        credits_of_a_needed = 0.0
+    elif target_gpa >= 4.0:
+        credits_of_a_needed = None
+    else:
+        credits_of_a_needed = round(
+            max(0.0, (target_gpa * total_credits - total_qp) / (4.0 - target_gpa)),
+            2,
+        )
+
+    meets_gpa = current_gpa >= target_gpa
+    meets_credits = total_credits >= req_credits
+    eligible_now = meets_gpa and meets_credits
+
+    if eligible_now:
+        status = "HONORS_ELIGIBLE"
+    elif meets_gpa:
+        status = "NEEDS_MORE_CREDITS"
+    elif meets_credits:
+        status = "BELOW_GPA_THRESHOLD"
+    else:
+        status = "NEEDS_CREDITS_AND_GPA"
+
+    return {
+        "current_gpa": current_gpa,
+        "completed_credits": completed_credits,
+        "honors_gpa_threshold": target_gpa,
+        "min_credits_required": req_credits,
+        "gpa_gap": gpa_gap,
+        "credits_remaining": credits_remaining,
+        "credits_of_a_needed": credits_of_a_needed,
+        "eligible_now": eligible_now,
+        "eligibility_status": status,
+    }
+
+
 
 
 
@@ -1424,6 +1493,26 @@ def create_app(test_config=None):
                 grades,
                 min_target_gpa=min_target_gpa,
                 next_course_credits=next_course_credits,
+            )
+        )
+
+    @app.route("/api/grades/honors-eligibility")
+    @login_required
+    def api_grades_honors_eligibility():
+        try:
+            honors_gpa = float(request.args.get("honors_gpa", 3.7))
+        except ValueError:
+            honors_gpa = 3.7
+        try:
+            min_credits = float(request.args.get("min_credits", 12.0))
+        except ValueError:
+            min_credits = 12.0
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(
+            get_honors_eligibility_tracker(
+                grades,
+                honors_gpa=honors_gpa,
+                min_credits=min_credits,
             )
         )
 
