@@ -15,6 +15,7 @@ from app import (
     get_gpa_safety_buffer_report,
     get_grade_point_recovery_plan,
     get_high_priority_focus_queue,
+    get_honors_eligibility_tracker,
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
     get_task_completion_analytics,
@@ -579,6 +580,56 @@ def test_health_and_auth_flow():
     assert buf_json["next_course_credits"] == 3.0
     assert "buffer_status" in buf_json
     assert "min_next_letter_grade" in buf_json
+
+    empty_honors = get_honors_eligibility_tracker([], honors_gpa=3.7, min_credits=12.0)
+    assert empty_honors["eligibility_status"] == "NO_GRADES"
+    assert empty_honors["eligible_now"] is False
+    assert empty_honors["credits_remaining"] == 12.0
+
+    need_credits_honors = get_honors_eligibility_tracker(
+        [
+            SimpleNamespace(grade="A", credits=4.0),
+            SimpleNamespace(grade="A-", credits=4.0),
+        ],
+        honors_gpa=3.7,
+        min_credits=12.0,
+    )
+    assert need_credits_honors["current_gpa"] == 3.85
+    assert need_credits_honors["credits_remaining"] == 4.0
+    assert need_credits_honors["credits_of_a_needed"] == 0.0
+    assert need_credits_honors["eligible_now"] is False
+    assert need_credits_honors["eligibility_status"] == "NEEDS_MORE_CREDITS"
+
+    eligible_honors = get_honors_eligibility_tracker(
+        [
+            SimpleNamespace(grade="A", credits=6.0),
+            SimpleNamespace(grade="A-", credits=6.0),
+        ],
+        honors_gpa=3.7,
+        min_credits=12.0,
+    )
+    assert eligible_honors["eligible_now"] is True
+    assert eligible_honors["eligibility_status"] == "HONORS_ELIGIBLE"
+
+    below_gpa_honors = get_honors_eligibility_tracker(
+        [
+            SimpleNamespace(grade="B", credits=6.0),
+            SimpleNamespace(grade="B", credits=6.0),
+        ],
+        honors_gpa=3.7,
+        min_credits=12.0,
+    )
+    assert below_gpa_honors["eligible_now"] is False
+    assert below_gpa_honors["eligibility_status"] == "BELOW_GPA_THRESHOLD"
+    assert below_gpa_honors["credits_of_a_needed"] == 28.0
+
+    honors_res = client.get("/api/grades/honors-eligibility?honors_gpa=3.7&min_credits=12")
+    assert honors_res.status_code == 200
+    honors_json = honors_res.get_json()
+    assert honors_json["honors_gpa_threshold"] == 3.7
+    assert honors_json["min_credits_required"] == 12.0
+    assert "eligibility_status" in honors_json
+    assert "eligible_now" in honors_json
 
 
 
