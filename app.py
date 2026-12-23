@@ -1047,6 +1047,66 @@ def get_honors_eligibility_tracker(grades, honors_gpa=3.7, min_credits=12.0):
     }
 
 
+def get_credit_load_audit(grades, min_fulltime_credits=12.0, recommended_max_credits=18.0):
+    """Audit enrolled/completed credit load balance, course weight share, and overload risk."""
+    min_ft = round(max(1.0, min(30.0, float(min_fulltime_credits))), 2)
+    rec_max = round(max(min_ft, min(36.0, float(recommended_max_credits))), 2)
+
+    valid_courses = []
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        valid_courses.append({
+            "course": getattr(entry, "course", "") or "Course",
+            "credits": round(credits, 2),
+            "grade": grade_key,
+            "grade_points": GRADE_POINTS[grade_key],
+        })
+
+    if not valid_courses:
+        return {
+            "total_credits": 0.0,
+            "course_count": 0,
+            "average_course_credits": 0.0,
+            "min_fulltime_credits": min_ft,
+            "recommended_max_credits": rec_max,
+            "load_status": "NO_COURSES",
+            "overload_credits": 0.0,
+            "credits_to_fulltime": min_ft,
+            "heaviest_course": None,
+        }
+
+    total_credits = round(sum(c["credits"] for c in valid_courses), 2)
+    course_count = len(valid_courses)
+    avg_credits = round(total_credits / course_count, 2)
+    heaviest = max(valid_courses, key=lambda c: (c["credits"], -c["grade_points"]))
+    heaviest_payload = {
+        **heaviest,
+        "credit_share_pct": round((heaviest["credits"] / total_credits) * 100.0, 1),
+    }
+
+    if total_credits < min_ft:
+        load_status = "PART_TIME"
+    elif total_credits <= rec_max:
+        load_status = "BALANCED_FULL_TIME"
+    else:
+        load_status = "OVERLOADED"
+
+    return {
+        "total_credits": total_credits,
+        "course_count": course_count,
+        "average_course_credits": avg_credits,
+        "min_fulltime_credits": min_ft,
+        "recommended_max_credits": rec_max,
+        "load_status": load_status,
+        "overload_credits": round(max(0.0, total_credits - rec_max), 2),
+        "credits_to_fulltime": round(max(0.0, min_ft - total_credits), 2),
+        "heaviest_course": heaviest_payload,
+    }
+
+
 
 
 
@@ -1513,6 +1573,26 @@ def create_app(test_config=None):
                 grades,
                 honors_gpa=honors_gpa,
                 min_credits=min_credits,
+            )
+        )
+
+    @app.route("/api/grades/credit-load-audit")
+    @login_required
+    def api_grades_credit_load_audit():
+        try:
+            min_fulltime = float(request.args.get("min_fulltime_credits", 12.0))
+        except ValueError:
+            min_fulltime = 12.0
+        try:
+            recommended_max = float(request.args.get("recommended_max_credits", 18.0))
+        except ValueError:
+            recommended_max = 18.0
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(
+            get_credit_load_audit(
+                grades,
+                min_fulltime_credits=min_fulltime,
+                recommended_max_credits=recommended_max,
             )
         )
 
