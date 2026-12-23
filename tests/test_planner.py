@@ -9,6 +9,7 @@ from app import (
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
+    get_credit_load_audit,
     get_daily_study_allocation_plan,
     get_deadline_congestion_report,
     get_due_today_tasks_summary,
@@ -630,6 +631,39 @@ def test_health_and_auth_flow():
     assert honors_json["min_credits_required"] == 12.0
     assert "eligibility_status" in honors_json
     assert "eligible_now" in honors_json
+
+    empty_load = get_credit_load_audit([])
+    assert empty_load["load_status"] == "NO_COURSES"
+    assert empty_load["total_credits"] == 0.0
+    assert empty_load["credits_to_fulltime"] == 12.0
+    assert empty_load["heaviest_course"] is None
+
+    part_time_load = get_credit_load_audit([
+        SimpleNamespace(course="CS 101", grade="A", credits=4.0),
+        SimpleNamespace(course="MATH 101", grade="B+", credits=3.0),
+    ])
+    assert part_time_load["load_status"] == "PART_TIME"
+    assert part_time_load["total_credits"] == 7.0
+    assert part_time_load["credits_to_fulltime"] == 5.0
+    assert part_time_load["heaviest_course"]["course"] == "CS 101"
+
+    overloaded = get_credit_load_audit([
+        SimpleNamespace(course="CS 301", grade="A", credits=5.0),
+        SimpleNamespace(course="CS 302", grade="B", credits=5.0),
+        SimpleNamespace(course="MATH 301", grade="A-", credits=5.0),
+        SimpleNamespace(course="PHYS 201", grade="B+", credits=5.0),
+    ])
+    assert overloaded["load_status"] == "OVERLOADED"
+    assert overloaded["overload_credits"] == 2.0
+    assert overloaded["average_course_credits"] == 5.0
+
+    load_res = client.get("/api/grades/credit-load-audit?min_fulltime_credits=12&recommended_max_credits=18")
+    assert load_res.status_code == 200
+    load_json = load_res.get_json()
+    assert load_json["min_fulltime_credits"] == 12.0
+    assert load_json["recommended_max_credits"] == 18.0
+    assert "load_status" in load_json
+    assert "heaviest_course" in load_json
 
 
 
