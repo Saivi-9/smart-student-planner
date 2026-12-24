@@ -1107,6 +1107,58 @@ def get_credit_load_audit(grades, min_fulltime_credits=12.0, recommended_max_cre
     }
 
 
+def get_term_gpa_projection_summary(
+    grades,
+    remaining_credits=6.0,
+    optimistic_grade="A",
+    conservative_grade="B",
+):
+    """Project end-of-term cumulative GPA across optimistic, midpoint, and conservative scenarios."""
+    rem_credits = round(max(0.5, min(30.0, float(remaining_credits))), 2)
+    opt_key = (optimistic_grade or "A").strip().upper()
+    if opt_key not in GRADE_POINTS:
+        opt_key = "A"
+    cons_key = (conservative_grade or "B").strip().upper()
+    if cons_key not in GRADE_POINTS:
+        cons_key = "B"
+
+    opt_gp = GRADE_POINTS[opt_key]
+    cons_gp = GRADE_POINTS[cons_key]
+    if cons_gp > opt_gp:
+        opt_key, cons_key = cons_key, opt_key
+        opt_gp, cons_gp = cons_gp, opt_gp
+
+    completed_credits = 0.0
+    total_qp = 0.0
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        completed_credits += credits
+        total_qp += credits * GRADE_POINTS[grade_key]
+
+    current_gpa = round(total_qp / completed_credits, 2) if completed_credits > 0.0 else 0.0
+    total_projected_credits = round(completed_credits + rem_credits, 2)
+    optimistic_gpa = round((total_qp + rem_credits * opt_gp) / total_projected_credits, 2)
+    conservative_gpa = round((total_qp + rem_credits * cons_gp) / total_projected_credits, 2)
+    midpoint_gpa = round((optimistic_gpa + conservative_gpa) / 2.0, 2)
+
+    return {
+        "current_gpa": current_gpa,
+        "completed_credits": round(completed_credits, 2),
+        "remaining_credits": rem_credits,
+        "projected_total_credits": total_projected_credits,
+        "optimistic_grade": opt_key,
+        "conservative_grade": cons_key,
+        "optimistic_gpa": optimistic_gpa,
+        "midpoint_gpa": midpoint_gpa,
+        "conservative_gpa": conservative_gpa,
+        "gpa_spread": round(optimistic_gpa - conservative_gpa, 2),
+        "honors_reachable": optimistic_gpa >= 3.7,
+    }
+
+
 
 
 
@@ -1593,6 +1645,25 @@ def create_app(test_config=None):
                 grades,
                 min_fulltime_credits=min_fulltime,
                 recommended_max_credits=recommended_max,
+            )
+        )
+
+    @app.route("/api/grades/term-projection")
+    @login_required
+    def api_grades_term_projection():
+        try:
+            remaining_credits = float(request.args.get("remaining_credits", 6.0))
+        except ValueError:
+            remaining_credits = 6.0
+        optimistic_grade = request.args.get("optimistic_grade", "A")
+        conservative_grade = request.args.get("conservative_grade", "B")
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(
+            get_term_gpa_projection_summary(
+                grades,
+                remaining_credits=remaining_credits,
+                optimistic_grade=optimistic_grade,
+                conservative_grade=conservative_grade,
             )
         )
 
