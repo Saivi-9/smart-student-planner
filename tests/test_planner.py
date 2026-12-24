@@ -20,6 +20,7 @@ from app import (
     get_in_progress_tasks_summary,
     get_overdue_tasks_summary,
     get_task_completion_analytics,
+    get_term_gpa_projection_summary,
     get_unscheduled_tasks_summary,
     get_upcoming_deadline_risk_summary,
     get_weekly_study_load_forecast,
@@ -664,6 +665,40 @@ def test_health_and_auth_flow():
     assert load_json["recommended_max_credits"] == 18.0
     assert "load_status" in load_json
     assert "heaviest_course" in load_json
+
+    empty_proj = get_term_gpa_projection_summary([])
+    assert empty_proj["current_gpa"] == 0.0
+    assert empty_proj["completed_credits"] == 0.0
+    assert empty_proj["optimistic_gpa"] == 4.0
+    assert empty_proj["conservative_gpa"] == 3.0
+    assert empty_proj["midpoint_gpa"] == 3.5
+    assert empty_proj["gpa_spread"] == 1.0
+    assert empty_proj["honors_reachable"] is True
+
+    proj = get_term_gpa_projection_summary(
+        [
+            SimpleNamespace(course="CS 201", grade="A-", credits=4.0),
+            SimpleNamespace(course="MATH 201", grade="B+", credits=4.0),
+        ],
+        remaining_credits=8.0,
+        optimistic_grade="A",
+        conservative_grade="B",
+    )
+    assert proj["current_gpa"] == 3.5
+    assert proj["completed_credits"] == 8.0
+    assert proj["projected_total_credits"] == 16.0
+    assert proj["optimistic_gpa"] == 3.75
+    assert proj["conservative_gpa"] == 3.25
+    assert proj["midpoint_gpa"] == 3.5
+    assert proj["gpa_spread"] == 0.5
+    assert proj["honors_reachable"] is True
+
+    proj_res = client.get("/api/grades/term-projection?remaining_credits=6&optimistic_grade=A&conservative_grade=B")
+    assert proj_res.status_code == 200
+    proj_json = proj_res.get_json()
+    assert proj_json["remaining_credits"] == 6.0
+    assert proj_json["optimistic_gpa"] >= proj_json["conservative_gpa"]
+    assert "honors_reachable" in proj_json
 
 
 
