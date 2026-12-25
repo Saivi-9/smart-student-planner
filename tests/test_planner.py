@@ -9,6 +9,7 @@ from app import (
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
+    get_course_grade_stability_summary,
     get_credit_load_audit,
     get_daily_study_allocation_plan,
     get_deadline_congestion_report,
@@ -699,6 +700,32 @@ def test_health_and_auth_flow():
     assert proj_json["remaining_credits"] == 6.0
     assert proj_json["optimistic_gpa"] >= proj_json["conservative_gpa"]
     assert "honors_reachable" in proj_json
+
+    empty_stab = get_course_grade_stability_summary([])
+    assert empty_stab["course_count"] == 0
+    assert empty_stab["stability_tier"] == "NO_COURSES"
+
+    mixed_stab = get_course_grade_stability_summary(
+        [
+            SimpleNamespace(course="CS 301", grade="A", credits=3.0),
+            SimpleNamespace(course="PHYS 101", grade="C", credits=3.0),
+        ],
+        target_gpa=3.2,
+    )
+    assert mixed_stab["course_count"] == 2
+    assert mixed_stab["credit_weighted_gpa"] == 3.0
+    assert mixed_stab["meets_target_gpa"] is False
+    assert mixed_stab["gpa_std_dev"] == 1.0
+    assert mixed_stab["grade_point_range"] == 2.0
+    assert mixed_stab["stability_tier"] == "HIGH_VARIANCE"
+    assert mixed_stab["anchor_courses"] == ["CS 301"]
+    assert mixed_stab["at_risk_courses"] == ["PHYS 101"]
+
+    stab_res = client.get("/api/grades/stability?target_gpa=3.4")
+    assert stab_res.status_code == 200
+    stab_json = stab_res.get_json()
+    assert stab_json["target_gpa"] == 3.4
+    assert "stability_tier" in stab_json
 
 
 
