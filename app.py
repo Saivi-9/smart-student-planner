@@ -1159,6 +1159,70 @@ def get_term_gpa_projection_summary(
     }
 
 
+def get_course_grade_stability_summary(grades, target_gpa=3.5):
+    """Evaluate grade-point spread, standard deviation, anchor courses, and at-risk courses."""
+    target = round(max(0.0, min(4.0, float(target_gpa))), 2)
+
+    valid_courses = []
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        valid_courses.append({
+            "course": getattr(entry, "course", "") or "Course",
+            "credits": round(credits, 2),
+            "grade": grade_key,
+            "grade_points": GRADE_POINTS[grade_key],
+        })
+
+    if not valid_courses:
+        return {
+            "course_count": 0,
+            "credit_weighted_gpa": 0.0,
+            "target_gpa": target,
+            "meets_target_gpa": False,
+            "gpa_std_dev": 0.0,
+            "grade_point_range": 0.0,
+            "stability_tier": "NO_COURSES",
+            "anchor_courses": [],
+            "at_risk_courses": [],
+        }
+
+    total_credits = sum(c["credits"] for c in valid_courses)
+    weighted_gpa = round(
+        sum(c["credits"] * c["grade_points"] for c in valid_courses) / total_credits,
+        2,
+    )
+    points = [c["grade_points"] for c in valid_courses]
+    mean_gp = sum(points) / len(points)
+    variance = sum((gp - mean_gp) ** 2 for gp in points) / len(points)
+    std_dev = round(variance ** 0.5, 2)
+    gp_range = round(max(points) - min(points), 2)
+
+    anchor_courses = [c["course"] for c in valid_courses if c["grade_points"] >= 3.7]
+    at_risk_courses = [c["course"] for c in valid_courses if c["grade_points"] < 3.0]
+
+    if std_dev >= 0.7 or (at_risk_courses and gp_range >= 1.5):
+        stability_tier = "HIGH_VARIANCE"
+    elif std_dev >= 0.35 or at_risk_courses:
+        stability_tier = "MODERATE_SPREAD"
+    else:
+        stability_tier = "CONSISTENT_EXECUTION"
+
+    return {
+        "course_count": len(valid_courses),
+        "credit_weighted_gpa": weighted_gpa,
+        "target_gpa": target,
+        "meets_target_gpa": weighted_gpa >= target,
+        "gpa_std_dev": std_dev,
+        "grade_point_range": gp_range,
+        "stability_tier": stability_tier,
+        "anchor_courses": anchor_courses,
+        "at_risk_courses": at_risk_courses,
+    }
+
+
 
 
 
@@ -1666,6 +1730,16 @@ def create_app(test_config=None):
                 conservative_grade=conservative_grade,
             )
         )
+
+    @app.route("/api/grades/stability")
+    @login_required
+    def api_grades_stability():
+        try:
+            target_gpa = float(request.args.get("target_gpa", 3.5))
+        except ValueError:
+            target_gpa = 3.5
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_course_grade_stability_summary(grades, target_gpa=target_gpa))
 
     return app
 
