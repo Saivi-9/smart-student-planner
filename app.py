@@ -1223,6 +1223,82 @@ def get_course_grade_stability_summary(grades, target_gpa=3.5):
     }
 
 
+def get_course_credit_efficiency_summary(grades, target_gpa=3.5):
+    """Evaluate how high-credit courses (>= 3.0 credits) shift weighted vs unweighted GPA."""
+    target = round(max(0.0, min(4.0, float(target_gpa))), 2)
+
+    valid_courses = []
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        valid_courses.append({
+            "course": getattr(entry, "course", "") or "Course",
+            "credits": round(credits, 2),
+            "grade": grade_key,
+            "grade_points": GRADE_POINTS[grade_key],
+        })
+
+    if not valid_courses:
+        return {
+            "course_count": 0,
+            "total_credits": 0.0,
+            "credit_weighted_gpa": 0.0,
+            "unweighted_gpa": 0.0,
+            "high_credit_gpa": 0.0,
+            "credit_leverage_delta": 0.0,
+            "target_gpa": target,
+            "efficiency_tier": "NO_COURSES",
+            "high_credit_boosters": [],
+            "high_credit_drags": [],
+        }
+
+    total_credits = round(sum(c["credits"] for c in valid_courses), 2)
+    weighted_gpa = round(
+        sum(c["credits"] * c["grade_points"] for c in valid_courses) / total_credits,
+        2,
+    )
+    unweighted_gpa = round(
+        sum(c["grade_points"] for c in valid_courses) / len(valid_courses),
+        2,
+    )
+    credit_leverage_delta = round(weighted_gpa - unweighted_gpa, 2)
+
+    high_credit = [c for c in valid_courses if c["credits"] >= 3.0]
+    if high_credit:
+        hc_credits = sum(c["credits"] for c in high_credit)
+        high_credit_gpa = round(
+            sum(c["credits"] * c["grade_points"] for c in high_credit) / hc_credits,
+            2,
+        )
+    else:
+        high_credit_gpa = weighted_gpa
+
+    high_credit_boosters = [c["course"] for c in high_credit if c["grade_points"] >= target]
+    high_credit_drags = [c["course"] for c in high_credit if c["grade_points"] < 3.0]
+
+    if high_credit_drags or credit_leverage_delta <= -0.15:
+        efficiency_tier = "HIGH_CREDIT_DRAG"
+    elif credit_leverage_delta >= 0.1 and weighted_gpa >= target:
+        efficiency_tier = "HIGH_IMPACT_EXECUTION"
+    else:
+        efficiency_tier = "BALANCED_PORTFOLIO"
+
+    return {
+        "course_count": len(valid_courses),
+        "total_credits": total_credits,
+        "credit_weighted_gpa": weighted_gpa,
+        "unweighted_gpa": unweighted_gpa,
+        "high_credit_gpa": high_credit_gpa,
+        "credit_leverage_delta": credit_leverage_delta,
+        "target_gpa": target,
+        "efficiency_tier": efficiency_tier,
+        "high_credit_boosters": high_credit_boosters,
+        "high_credit_drags": high_credit_drags,
+    }
+
+
 
 
 
@@ -1740,6 +1816,16 @@ def create_app(test_config=None):
             target_gpa = 3.5
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_course_grade_stability_summary(grades, target_gpa=target_gpa))
+
+    @app.route("/api/grades/credit-efficiency")
+    @login_required
+    def api_grades_credit_efficiency():
+        try:
+            target_gpa = float(request.args.get("target_gpa", 3.5))
+        except ValueError:
+            target_gpa = 3.5
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_course_credit_efficiency_summary(grades, target_gpa=target_gpa))
 
     return app
 
