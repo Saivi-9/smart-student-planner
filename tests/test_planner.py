@@ -9,6 +9,7 @@ from app import (
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
+    get_course_credit_efficiency_summary,
     get_course_grade_stability_summary,
     get_credit_load_audit,
     get_daily_study_allocation_plan,
@@ -726,6 +727,32 @@ def test_health_and_auth_flow():
     stab_json = stab_res.get_json()
     assert stab_json["target_gpa"] == 3.4
     assert "stability_tier" in stab_json
+
+    empty_eff = get_course_credit_efficiency_summary([])
+    assert empty_eff["course_count"] == 0
+    assert empty_eff["efficiency_tier"] == "NO_COURSES"
+
+    leveraged_eff = get_course_credit_efficiency_summary(
+        [
+            SimpleNamespace(course="CS 401", grade="A", credits=4.0),
+            SimpleNamespace(course="ART 101", grade="B", credits=1.0),
+        ],
+        target_gpa=3.5,
+    )
+    assert leveraged_eff["total_credits"] == 5.0
+    assert leveraged_eff["credit_weighted_gpa"] == 3.8
+    assert leveraged_eff["unweighted_gpa"] == 3.5
+    assert leveraged_eff["credit_leverage_delta"] == 0.3
+    assert leveraged_eff["high_credit_gpa"] == 4.0
+    assert leveraged_eff["efficiency_tier"] == "HIGH_IMPACT_EXECUTION"
+    assert leveraged_eff["high_credit_boosters"] == ["CS 401"]
+    assert leveraged_eff["high_credit_drags"] == []
+
+    eff_res = client.get("/api/grades/credit-efficiency?target_gpa=3.5")
+    assert eff_res.status_code == 200
+    eff_json = eff_res.get_json()
+    assert eff_json["target_gpa"] == 3.5
+    assert "efficiency_tier" in eff_json
 
 
 
