@@ -1299,6 +1299,66 @@ def get_course_credit_efficiency_summary(grades, target_gpa=3.5):
     }
 
 
+def get_course_gpa_leverage_summary(grades, step_gain=0.3):
+    """Rank courses by marginal cumulative GPA gain from a targeted grade-point improvement."""
+    delta = round(max(0.1, min(1.0, float(step_gain))), 2)
+
+    valid_courses = []
+    for entry in grades:
+        credits = float(getattr(entry, "credits", 0.0) or 0.0)
+        grade_key = (getattr(entry, "grade", "") or "").strip().upper()
+        if credits <= 0.0 or grade_key not in GRADE_POINTS:
+            continue
+        valid_courses.append({
+            "course": getattr(entry, "course", "") or "Course",
+            "credits": round(credits, 2),
+            "grade": grade_key,
+            "grade_points": GRADE_POINTS[grade_key],
+        })
+
+    if not valid_courses:
+        return {
+            "course_count": 0,
+            "total_credits": 0.0,
+            "current_gpa": 0.0,
+            "step_gain": delta,
+            "top_leverage_course": None,
+            "max_marginal_gpa_gain": 0.0,
+            "courses": [],
+        }
+
+    total_credits = round(sum(c["credits"] for c in valid_courses), 2)
+    current_points = sum(c["credits"] * c["grade_points"] for c in valid_courses)
+    current_gpa = round(current_points / total_credits, 3)
+
+    ranked = []
+    for c in valid_courses:
+        improved_gp = min(4.0, c["grade_points"] + delta)
+        point_headroom = round(improved_gp - c["grade_points"], 2)
+        projected_gpa = round((current_points + c["credits"] * point_headroom) / total_credits, 3)
+        marginal_gain = round(projected_gpa - current_gpa, 3)
+        ranked.append({
+            "course": c["course"],
+            "credits": c["credits"],
+            "current_grade": c["grade"],
+            "point_headroom": point_headroom,
+            "projected_gpa": projected_gpa,
+            "marginal_gpa_gain": marginal_gain,
+        })
+
+    ranked.sort(key=lambda item: (-item["marginal_gpa_gain"], -item["credits"], item["course"]))
+    top = ranked[0]
+    return {
+        "course_count": len(valid_courses),
+        "total_credits": total_credits,
+        "current_gpa": current_gpa,
+        "step_gain": delta,
+        "top_leverage_course": top["course"] if top["marginal_gpa_gain"] > 0.0 else None,
+        "max_marginal_gpa_gain": top["marginal_gpa_gain"],
+        "courses": ranked,
+    }
+
+
 
 
 
@@ -1826,6 +1886,16 @@ def create_app(test_config=None):
             target_gpa = 3.5
         grades = Grade.query.filter_by(user_id=current_user.id).all()
         return jsonify(get_course_credit_efficiency_summary(grades, target_gpa=target_gpa))
+
+    @app.route("/api/grades/gpa-leverage")
+    @login_required
+    def api_grades_gpa_leverage():
+        try:
+            step_gain = float(request.args.get("step_gain", 0.3))
+        except ValueError:
+            step_gain = 0.3
+        grades = Grade.query.filter_by(user_id=current_user.id).all()
+        return jsonify(get_course_gpa_leverage_summary(grades, step_gain=step_gain))
 
     return app
 
