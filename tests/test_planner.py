@@ -9,6 +9,7 @@ from app import (
     get_academic_standing,
     get_completed_tasks_summary,
     get_course_gpa_impact_summary,
+    get_course_gpa_leverage_summary,
     get_course_credit_efficiency_summary,
     get_course_grade_stability_summary,
     get_credit_load_audit,
@@ -753,6 +754,30 @@ def test_health_and_auth_flow():
     eff_json = eff_res.get_json()
     assert eff_json["target_gpa"] == 3.5
     assert "efficiency_tier" in eff_json
+
+    empty_lev = get_course_gpa_leverage_summary([])
+    assert empty_lev["course_count"] == 0
+    assert empty_lev["top_leverage_course"] is None
+
+    lev = get_course_gpa_leverage_summary(
+        [
+            SimpleNamespace(course="CS 402", grade="B", credits=4.0),
+            SimpleNamespace(course="HIST 101", grade="A", credits=2.0),
+        ],
+        step_gain=0.3,
+    )
+    assert lev["course_count"] == 2
+    assert lev["total_credits"] == 6.0
+    assert lev["top_leverage_course"] == "CS 402"
+    assert lev["max_marginal_gpa_gain"] == 0.2
+    assert lev["courses"][0]["marginal_gpa_gain"] == 0.2
+    assert lev["courses"][1]["marginal_gpa_gain"] == 0.0
+
+    lev_res = client.get("/api/grades/gpa-leverage?step_gain=0.3")
+    assert lev_res.status_code == 200
+    lev_json = lev_res.get_json()
+    assert lev_json["step_gain"] == 0.3
+    assert "courses" in lev_json
 
 
 
